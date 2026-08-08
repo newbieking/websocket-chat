@@ -1,0 +1,172 @@
+// ════════════════════════════════════════════════════════════════════════════
+//  DATA MODEL (Prisma)
+//
+//  Design notes
+//  ─────────────
+//  • Conversation is the hub: a 1:1 chat or a group. Members is the join
+//    table that also stores per-user unread counters and read cursors, so
+//    unread state is O(1) per member without scanning messages.
+//  • Messages store a `seq` (per-conversation autoincrement) for stable
+//    client-side ordering/gap detection. `clientId` is the sender's
+//    idempotency key — duplicates are ignored to keep retries safe.
+//  • Messages are soft-referenced through Conversation for cheap history
+//    pagination. Read receipts update MessageRead + member cursor in one tx.
+//  • FriendRequest models the directed request lifecycle.
+// ════════════════════════════════════════════════════════════════════════════
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  username     String   @unique
+  email        String   @unique
+  displayName  String
+  passwordHash String
+  avatarUrl    String?
+  bio          String?
+  // User-managed presence. Real-time online status lives in the cache layer
+  // (see src/realtime/presence.ts); this field is the persisted last status.
+  status       String   @default("offline") // online|offline|busy|away
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  conversations ConversationMember[]
+  messages      Message[]
+  sessions      RefreshToken[]
+  sentRequests  FriendRequest[] @relation("FriendRequestFrom")
+  recvRequests  FriendRequest[] @relation("FriendRequestTo")
+  friendships   Friendship[]    @relation("FriendshipUser")
+  friendOf      Friendship[]    @relation("FriendshipOf")
+
+  @@index([username])
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  userId    String
+  tokenHash String   @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// A 1:1 chat or a group. type discriminates the two.
+model Conversation {
+  id          String   @id @default(cuid())
+  type        String   @default("chat") // chat | group
+  name        String?  // group name
+  avatarUrl   String?
+  lastMessageText  String?
+  lastMessageAt   DateTime?
+  lastMessageSender String?
+  // Monotonic per-conversation counter for message.seq. Incremented atomically
+  // (UPDATE ... SET seqCounter = seqCounter + 1) so concurrent sends never
+  // collide; the @@unique([conversationId, seq]) constraint is a backstop.
+  seqCounter  Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  members  ConversationMember[]
+  messages Message[]
+
+  @@index([updatedAt])
+}
+
+// Join with per-member state: unread count + last-read cursor + admin flag.
+model ConversationMember {
+  id             String   @id @default(cuid())
+  conversationId String
+  userId         String
+  role           String   @default("member") // owner|admin|member
+  lastReadSeq    Int      @default(0)
+  unreadCount    Int      @default(0)
+  muted          Boolean  @default(false)
+  joinedAt       DateTime @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, userId])
+  @@index([userId])
+}
+
+model Message {
+  id             String   @id @default(cuid())
+  conversationId String
+  senderId       String
+  // Monotonic per-conversation sequence used for ordering + unread cursors.
+  seq            Int
+  type           String   @default("text") // text|image|file|emoji|system
+  content        String
+  // Optional file/image metadata (when type in image|file)
+  fileName       String?
+  fileSize       Int?
+  fileUrl        String?
+  // Idempotency: client-generated key. Same key => same message, no dup.
+  clientId       String?
+  // Soft-delete: hidden for the deleter only vs. recalled for everyone.
+  deletedFor     String?  // userId who deleted it for self
+  recalled       Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  reads        MessageRead[]
+
+  @@unique([conversationId, seq])
+  @@index([conversationId, createdAt])
+  @@index([conversationId, clientId])
+}
+
+// Per-message read receipts. For groups this can scale; for 1:1 it's tiny.
+model MessageRead {
+  id        String   @id @default(cuid())
+  messageId String
+  userId    String
+  readAt    DateTime @default(now())
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+}
+
+// Friendship is stored symmetrically (two rows) for cheap "is friend" lookups.
+model Friendship {
+  id        String   @id @default(cuid())
+  userId    String
+  friendId  String
+  createdAt DateTime @default(now())
+
+  user   User @relation("FriendshipUser", fields: [userId], references: [id], onDelete: Cascade)
+  friend User @relation("FriendshipOf", fields: [friendId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, friendId])
+  @@index([friendId])
+}
+
+model FriendRequest {
+  id        String   @id @default(cuid())
+  fromId    String
+  toId      String
+  status    String   @default("pending") // pending|accepted|declined
+  message   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  from User @relation("FriendRequestFrom", fields: [fromId], references: [id], onDelete: Cascade)
+  to   User @relation("FriendRequestTo", fields: [toId], references: [id], onDelete: Cascade)
+
+  @@unique([fromId, toId, status])
+  @@index([toId, status])
+}
