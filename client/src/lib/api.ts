@@ -183,6 +183,7 @@ export const api = {
     fileName?: string
     fileSize?: number
     fileUrl?: string
+    duration?: number
   }) => request<Message>('/messages', { method: 'POST', body: JSON.stringify(payload) }),
 
   getHistory: (conversationId: string, beforeSeq?: number, limit = 50) =>
@@ -203,6 +204,19 @@ export const api = {
     const fd = new FormData()
     fd.append('file', file)
     return fetch(`${BASE}/upload/${kind}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tokenStore.getAccessToken() ?? ''}` },
+      body: fd,
+    }).then(async (r) => {
+      const b = await r.json()
+      if (!r.ok) throw new ApiError(r.status, b?.error?.message ?? 'Upload failed')
+      return b.data as StoredFile
+    })
+  },
+  uploadVoice: (file: Blob) => {
+    const fd = new FormData()
+    fd.append('file', file, `voice-${Date.now()}.webm`)
+    return fetch(`${BASE}/upload/voice`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${tokenStore.getAccessToken() ?? ''}` },
       body: fd,

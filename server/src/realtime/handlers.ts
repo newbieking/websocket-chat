@@ -25,12 +25,13 @@ const typingTimers = new Map<string, NodeJS.Timeout>()
 
 const sendSchema = z.object({
   conversationId: z.string(),
-  type: z.enum(['text', 'image', 'file', 'emoji']).default('text'),
+  type: z.enum(['text', 'image', 'file', 'emoji', 'voice']).default('text'),
   content: z.string().max(10000).default(''),
   clientId: z.string().max(64).optional(),
   fileName: z.string().max(255).optional(),
   fileSize: z.number().int().nonnegative().optional(),
   fileUrl: z.string().optional(),
+  duration: z.number().int().nonnegative().max(3600).optional(),
 })
 
 export function registerHandlers(io: IOServer, socket: AuthedSocket) {

@@ -132,6 +132,39 @@ describe('conversation + message flow', () => {
     expect(list.body.data[0].unreadCount).toBe(0)
   })
 
+  it('sends a voice message and persists duration', async () => {
+    const a = await register(request(app), { username: 'rose', email: 'rose@demo.io' })
+    const b = await register(request(app), { username: 'sam', email: 'sam@demo.io' })
+    const conv = await request(app)
+      .post('/api/conversations/direct')
+      .set('Authorization', `Bearer ${a.token}`)
+      .send({ userId: b.user.id })
+
+    const res = await request(app)
+      .post('/api/messages')
+      .set('Authorization', `Bearer ${a.token}`)
+      .send({
+        conversationId: conv.body.data.id,
+        content: 'Voice 5s',
+        type: 'voice',
+        fileName: 'voice-1.webm',
+        fileSize: 1024,
+        fileUrl: '/uploads/voice/voice-1.webm',
+        duration: 5,
+      })
+
+    expect(res.status).toBe(201)
+    expect(res.body.data.type).toBe('voice')
+    expect(res.body.data.duration).toBe(5)
+    expect(res.body.data.fileName).toBe('voice-1.webm')
+    expect(res.body.data.fileUrl).toBe('/uploads/voice/voice-1.webm')
+
+    // Persisted to DB.
+    const db = await prisma.message.findUnique({ where: { id: res.body.data.id } })
+    expect(db?.type).toBe('voice')
+    expect(db?.duration).toBe(5)
+  })
+
   it('blocks non-members from reading history', async () => {
     const a = await register(request(app), { username: 'oscar', email: 'oscar@demo.io' })
     const b = await register(request(app), { username: 'paul', email: 'paul@demo.io' })

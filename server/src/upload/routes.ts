@@ -77,6 +77,26 @@ uploadRouter.post(
   }),
 )
 
+// ── POST /upload/voice ──────────────────────────────────────────────────
+//  Voice messages: recorded audio (webm/ogg/mp4) from the browser's
+//  MediaRecorder. Stored under a dedicated prefix for easy cleanup/quota.
+uploadRouter.post(
+  '/voice',
+  upload.single('file'),
+  asyncHandler(async (req, res) => {
+    if (!req.file) throw new HttpError(400, 'No file provided')
+    if (!req.file.mimetype.startsWith('audio/')) throw new HttpError(415, 'Not an audio file')
+
+    const stored = await storage.save(
+      req.file.buffer,
+      decodeFilename(req.file.originalname),
+      req.file.mimetype,
+      'voice',
+    )
+    ok(res, stored, 201)
+  }),
+)
+
 // Helper: reject unexpected extension at runtime (belt & suspenders).
 export function safeExt(name: string): string {
   const ext = path.extname(name).toLowerCase()
