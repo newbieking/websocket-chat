@@ -25,12 +25,13 @@ import { assertMember } from '../conversation/service.js'
 export interface SendMessageInput {
   conversationId: string
   senderId: string
-  type: 'text' | 'image' | 'file' | 'emoji'
+  type: 'text' | 'image' | 'file' | 'emoji' | 'voice'
   content: string
   clientId?: string
   fileName?: string
   fileSize?: number
   fileUrl?: string
+  duration?: number
 }
 
 export async function sendMessage(input: SendMessageInput): Promise<SerializedMessage> {
@@ -66,6 +67,7 @@ export async function sendMessage(input: SendMessageInput): Promise<SerializedMe
           fileName: input.fileName,
           fileSize: input.fileSize,
           fileUrl: input.fileUrl,
+          duration: input.duration,
           clientId: input.clientId,
         },
       })
@@ -284,6 +286,8 @@ function previewText(input: SendMessageInput): string {
       return '📷 Photo'
     case 'file':
       return `📎 ${input.fileName ?? 'File'}`
+    case 'voice':
+      return `🎙 Voice ${Math.round(input.duration ?? 0)}s`
     default:
       return 'New message'
   }
@@ -299,6 +303,7 @@ export function serializeMessage(m: {
   fileName: string | null
   fileSize: number | null
   fileUrl: string | null
+  duration: number | null
   clientId: string | null
   recalled: boolean
   createdAt: Date
@@ -313,6 +318,7 @@ export function serializeMessage(m: {
     fileName: m.fileName,
     fileSize: m.fileSize,
     fileUrl: m.fileUrl,
+    duration: m.duration,
     recalled: m.recalled,
     clientId: m.clientId,
     createdAt: m.createdAt.toISOString(),

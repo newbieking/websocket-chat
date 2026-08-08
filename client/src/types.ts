@@ -18,7 +18,7 @@ export interface User {
 }
 
 export type ConversationType = 'chat' | 'group'
-export type MessageType = 'text' | 'image' | 'file' | 'emoji'
+export type MessageType = 'text' | 'image' | 'file' | 'emoji' | 'voice'
 
 export interface Contact {
   id: string
@@ -64,6 +64,7 @@ export interface Message {
   fileName?: string | null
   fileSize?: number | null
   fileUrl?: string | null
+  duration?: number | null
   recalled: boolean
   clientId?: string | null
   createdAt: string

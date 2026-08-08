@@ -51,6 +51,7 @@ export interface SerializedMessage {
   fileName: string | null
   fileSize: number | null
   fileUrl: string | null
+  duration: number | null
   recalled: boolean
   clientId: string | null
   createdAt: string

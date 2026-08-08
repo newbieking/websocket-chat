@@ -104,6 +104,7 @@ export function useChat(currentUserId: string) {
       fileName?: string
       fileSize?: number
       fileUrl?: string
+      duration?: number
     }) => {
       if (!activeId) return
       const clientId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
@@ -115,6 +116,7 @@ export function useChat(currentUserId: string) {
         fileName: input.fileName,
         fileSize: input.fileSize,
         fileUrl: input.fileUrl,
+        duration: input.duration,
       }
 
       // Optimistic: add a temporary message so the UI reacts instantly.
@@ -128,6 +130,7 @@ export function useChat(currentUserId: string) {
         fileName: payload.fileName ?? null,
         fileSize: payload.fileSize ?? null,
         fileUrl: payload.fileUrl ?? null,
+        duration: payload.duration ?? null,
         recalled: false,
         clientId,
         createdAt: new Date().toISOString(),
@@ -183,7 +186,7 @@ export function useChat(currentUserId: string) {
           c.id === convId
             ? {
                 ...c,
-                lastMessage: msg.type === 'text' || msg.type === 'emoji' ? msg.content : msg.type === 'image' ? '📷 Photo' : `📎 ${msg.fileName ?? 'File'}`,
+                lastMessage: msg.type === 'text' || msg.type === 'emoji' ? msg.content : msg.type === 'image' ? '📷 Photo' : msg.type === 'voice' ? `🎙 Voice ${Math.round(msg.duration ?? 0)}s` : `📎 ${msg.fileName ?? 'File'}`,
                 lastMessageAt: msg.createdAt,
                 lastMessageSender: msg.senderId,
                 updatedAt: msg.createdAt,
@@ -224,7 +227,7 @@ export function useChat(currentUserId: string) {
                   ? {
                       ...c,
                       unreadCount: c.unreadCount + 1,
-                      lastMessage: msg.type === 'text' || msg.type === 'emoji' ? msg.content : msg.type === 'image' ? '📷 Photo' : `📎 ${msg.fileName ?? 'File'}`,
+                      lastMessage: msg.type === 'text' || msg.type === 'emoji' ? msg.content : msg.type === 'image' ? '📷 Photo' : msg.type === 'voice' ? `🎙 Voice ${Math.round(msg.duration ?? 0)}s` : `📎 ${msg.fileName ?? 'File'}`,
                       lastMessageAt: msg.createdAt,
                       lastMessageSender: msg.senderId,
                       updatedAt: msg.createdAt,

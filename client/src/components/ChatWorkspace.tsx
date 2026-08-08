@@ -11,6 +11,8 @@ import type { Conversation, Message } from '../types'
 import { api } from '../lib/api'
 import { Avatar, IconBtn, Spinner, useClickOutside, STATUS_COLOR } from './ui'
 import { Icon } from './icons'
+import { VoiceRecorder } from './VoiceRecorder'
+import { VoiceMessage } from './VoiceMessage'
 import { formatTime } from './Sidebar'
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -46,7 +48,7 @@ export function ChatWorkspace({
   currentUserId: string
   contactStatus: string
   onBack?: () => void
-  onSend: (input: { content: string; type?: Message['type']; fileName?: string; fileSize?: number; fileUrl?: string }) => Promise<void>
+  onSend: (input: { content: string; type?: Message['type']; fileName?: string; fileSize?: number; fileUrl?: string; duration?: number }) => Promise<void>
   onTyping: (isTyping: boolean) => void
   onLoadMore: () => void
   onRecall: (messageId: string) => Promise<void>
@@ -57,6 +59,7 @@ export function ChatWorkspace({
   const [input, setInput] = useState('')
   const [showEmoji, setShowEmoji] = useState(false)
   const [sending, setSending] = useState(false)
+  const [recordingVoice, setRecordingVoice] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; msgId: string } | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -142,6 +145,28 @@ export function ChatWorkspace({
   }
 
   const status = contactStatus as 'online' | 'offline' | 'busy' | 'away'
+
+  // Voice recording: upload the blob then send as a voice message.
+  const sendVoice = async (blob: Blob, duration: number) => {
+    setRecordingVoice(false)
+    setSending(true)
+    setError(null)
+    try {
+      const stored = await api.uploadVoice(blob)
+      await onSend({
+        content: `Voice ${duration}s`,
+        type: 'voice',
+        fileName: stored.originalName,
+        fileSize: stored.size,
+        fileUrl: stored.url,
+        duration,
+      })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Voice upload failed')
+    } finally {
+      setSending(false)
+    }
+  }
 
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', background: 'var(--bg)', minWidth: 0 }}>
@@ -279,13 +304,16 @@ export function ChatWorkspace({
             <Icon.Paperclip size={18} />
           </IconBtn>
           <input ref={fileInputRef} type="file" hidden onChange={(e) => onPickFile(e, 'file')} />
-          <IconBtn title="Voice note">
+          <IconBtn title="Voice note" onClick={() => setRecordingVoice(true)}>
             <Icon.Mic size={18} />
           </IconBtn>
           <div style={{ flex: 1 }} />
           {sending && <Spinner size={16} />}
         </div>
 
+        {recordingVoice ? (
+          <VoiceRecorder onSend={sendVoice} onCancel={() => setRecordingVoice(false)} />
+        ) : (
         <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end' }}>
           <div style={{ flex: 1, background: 'var(--bg-input)', borderRadius: 14, padding: '10px 14px', border: '1px solid var(--border)' }}>
             <textarea
@@ -329,6 +357,7 @@ export function ChatWorkspace({
             <Icon.Send size={18} />
           </button>
         </div>
+        )}
       </div>
 
       {/* Context menu */}
@@ -505,6 +534,11 @@ function MsgBubble({
           </span>
           <Icon.Download size={16} />
         </a>
+      )}
+      {msg.type === 'voice' && msg.fileUrl && (
+        <div style={bubbleStyle}>
+          <VoiceMessage msg={msg} isMe={isMe} />
+        </div>
       )}
     </div>
   )
