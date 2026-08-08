@@ -8,9 +8,9 @@ async function main() {
   const app = createApp()
   const server = http.createServer(app)
   const io = createSocketServer(server)
-
-  server.listen(config.port, () => {
-    logger.info(`IM server listening on http://localhost:${config.port}`)
+  const host = '0.0.0.0'
+  server.listen(config.port, host, () => {
+    logger.info(`IM server listening on http://${host}:${config.port}`)
     logger.info(`CORS origin: ${config.clientOrigin}`)
     logger.info(`Storage: ${config.storage.driver} | Cache: ${config.cache.driver}`)
     logger.info(`Socket.IO ready`)
