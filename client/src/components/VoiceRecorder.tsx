@@ -10,6 +10,10 @@ import { Icon } from './icons'
 //  actions: cancel (discard) or send (stop + emit the blob).
 //  Hard cap at MAX_DURATION seconds — auto-sends when reached so the user
 //  never has to babysit a long recording.
+//
+//  Failure handling: if the mic is unavailable / denied / blocked by a
+//  non-secure context, we surface an error message with Retry + Cancel
+//  actions instead of silently exiting, so the user knows what went wrong.
 // ════════════════════════════════════════════════════════════════════════════
 
 const MAX_DURATION = 60
@@ -23,6 +27,25 @@ function pickMime(): string {
   return ''
 }
 
+// Translate a getUserMedia error into a human-friendly message.
+function describeMicError(err: unknown): string {
+  if (err instanceof DOMException) {
+    switch (err.name) {
+      case 'NotAllowedError':
+      case 'SecurityError':
+        return '麦克风权限被拒绝，请在浏览器设置中授权后重试'
+      case 'NotFoundError':
+      case 'OverconstrainedError':
+        return '未检测到可用的麦克风设备'
+      case 'NotReadableError':
+        return '麦克风被其他程序占用，请关闭后重试'
+      default:
+        return `麦克风无法访问：${err.message || err.name}`
+    }
+  }
+  return '麦克风无法访问，请检查设备与权限'
+}
+
 export function VoiceRecorder({
   onSend,
   onCancel,
@@ -31,6 +54,7 @@ export function VoiceRecorder({
   onCancel: () => void
 }) {
   const [seconds, setSeconds] = useState(0)
+  const [error, setError] = useState<string | null>(null)
   const recorderRef = useRef<MediaRecorder | null>(null)
   const chunksRef = useRef<Blob[]>([])
   const streamRef = useRef<MediaStream | null>(null)
@@ -48,44 +72,6 @@ export function VoiceRecorder({
     streamRef.current = null
     recorderRef.current = null
   }
-
-  // Auto-start recording on mount.
-  useEffect(() => {
-    let cancelled = false
-    const start = async () => {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-        if (cancelled) {
-          stream.getTracks().forEach((t) => t.stop())
-          return
-        }
-        streamRef.current = stream
-        const mime = pickMime()
-        const recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream)
-        recorderRef.current = recorder
-        chunksRef.current = []
-        recorder.ondataavailable = (e) => {
-          if (e.data.size > 0) chunksRef.current.push(e.data)
-        }
-        recorder.start()
-        startRef.current = Date.now()
-        timerRef.current = setInterval(() => {
-          const elapsed = Math.floor((Date.now() - startRef.current) / 1000)
-          setSeconds(elapsed)
-          if (elapsed >= MAX_DURATION) stop(true)
-        }, 200)
-      } catch {
-        // Mic denied or unavailable → bail out.
-        onCancel()
-      }
-    }
-    start()
-    return () => {
-      cancelled = true
-      cleanup()
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
 
   const stop = (auto = false) => {
     const recorder = recorderRef.current
@@ -109,6 +95,54 @@ export function VoiceRecorder({
     recorder.stop()
   }
 
+  // Request mic + start recording. Surface failures as an error state rather
+  // than silently exiting, so the user can retry or cancel deliberately.
+  const start = async () => {
+    setError(null)
+    // Secure-context check: getUserMedia only works on localhost or HTTPS.
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setError('当前环境不支持麦克风录制，请通过 HTTPS 或 localhost 访问')
+      return
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      streamRef.current = stream
+      const mime = pickMime()
+      const recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream)
+      recorderRef.current = recorder
+      chunksRef.current = []
+      recorder.ondataavailable = (e) => {
+        if (e.data.size > 0) chunksRef.current.push(e.data)
+      }
+      recorder.start()
+      startRef.current = Date.now()
+      setSeconds(0)
+      timerRef.current = setInterval(() => {
+        const elapsed = Math.floor((Date.now() - startRef.current) / 1000)
+        setSeconds(elapsed)
+        if (elapsed >= MAX_DURATION) stop(true)
+      }, 200)
+    } catch (err) {
+      cleanup()
+      setError(describeMicError(err))
+    }
+  }
+
+  // Auto-start recording on mount.
+  useEffect(() => {
+    let cancelled = false
+    const begin = async () => {
+      await start()
+      if (cancelled) cleanup()
+    }
+    begin()
+    return () => {
+      cancelled = true
+      cleanup()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   const cancel = () => {
     if (timerRef.current) clearInterval(timerRef.current)
     const recorder = recorderRef.current
@@ -122,6 +156,34 @@ export function VoiceRecorder({
 
   const mm = String(Math.floor(seconds / 60))
   const ss = String(seconds % 60).padStart(2, '0')
+
+  // Error state: show a message + retry/cancel instead of silently exiting.
+  if (error) {
+    return (
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, padding: '0 8px' }}>
+        <span style={{ fontSize: 16, flexShrink: 0 }}>🎙</span>
+        <span
+          style={{
+            fontSize: 13,
+            color: '#ef4444',
+            flex: 1,
+            minWidth: 0,
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {error}
+        </span>
+        <IconBtn title="Retry" onClick={start}>
+          <Icon.Recall size={18} />
+        </IconBtn>
+        <IconBtn title="Cancel" onClick={cancel}>
+          <Icon.Close size={18} />
+        </IconBtn>
+      </div>
+    )
+  }
 
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, padding: '0 8px' }}>
